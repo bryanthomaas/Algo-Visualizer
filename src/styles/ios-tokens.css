@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  --ios-font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  --ios-font-rounded: ui-rounded, "SF Pro Rounded", var(--ios-font-sans);
+  --ios-font-mono: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+
+  --ios-blue: #0A84FF;   --ios-green: #30D158;  --ios-red: #FF453A;
+  --ios-orange: #FF9F0A; --ios-yellow: #FFD60A; --ios-purple: #BF5AF2;
+  --ios-indigo: #5E5CE6; --ios-pink: #FF375F;   --ios-teal: #64D2FF;
+
+  --ios-gray: #8E8E93;   --ios-gray-2: #636366; --ios-gray-3: #48484A;
+  --ios-gray-4: #3A3A3C; --ios-gray-5: #2C2C2E; --ios-gray-6: #1C1C1E;
+
+  --ios-bg-primary: #000000;
+  --ios-bg-secondary: #1C1C1E;
+  --ios-bg-tertiary: #2C2C2E;
+  --ios-bg-grouped: #000000;
+  --ios-bg-grouped-secondary: #1C1C1E;
+  --ios-bg-grouped-tertiary: #2C2C2E;
+  --ios-bg-elevated: #1C1C1E;
+
+  --ios-label: #FFFFFF;
+  --ios-label-secondary: rgba(235, 235, 245, 0.72);
+  --ios-label-tertiary: rgba(235, 235, 245, 0.42);
+  --ios-label-quaternary: rgba(235, 235, 245, 0.22);
+
+  --ios-fill: rgba(120, 120, 128, 0.36);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.32);
+  --ios-fill-tertiary: rgba(118, 118, 128, 0.24);
+  --ios-fill-quaternary: rgba(116, 116, 128, 0.18);
+
+  --ios-separator: rgba(255, 255, 255, 0.14);
+  --ios-separator-opaque: #38383A;
+  --ios-shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --ios-hairline-scale: 1;
+}
+
+@media (color-gamut: p3) {
+  :root {
+    --ios-blue: color(display-p3 0.2306 0.5098 0.9673);
+    --ios-green: color(display-p3 0.3954 0.7694 0.4);
+    --ios-red: color(display-p3 0.9213 0.3045 0.2405);
+  }
+}
+
+[data-ios-elevated="true"] {
+  --ios-bg-primary: #1C1C1E;
+  --ios-bg-secondary: #2C2C2E;
+  --ios-bg-grouped: #1C1C1E;
+  --ios-bg-grouped-secondary: #2C2C2E;
+}
+
+@media (min-resolution: 2dppx) { :root { --ios-hairline-scale: 0.5; } }
+@media (min-resolution: 3dppx) { :root { --ios-hairline-scale: 0.3333; } }
+
+.ios-hairline-bottom { position: relative; }
+.ios-hairline-bottom::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 1px;
+  background: var(--ios-separator);
+  transform: scaleY(var(--ios-hairline-scale));
+  transform-origin: 0 100%;
+  pointer-events: none;
+}
+
+.ios-card-outer {
+  --r-outer: 24px;
+  --pad: 8px;
+  padding: var(--pad);
+  border-radius: var(--r-outer);
+}
+.ios-card-inner {
+  border-radius: max(0px, calc(var(--r-outer) - var(--pad)));
+}
+@supports (corner-shape: squircle) {
+  .ios-card-outer, .ios-card-inner { corner-shape: squircle; }
+}

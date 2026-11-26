@@ -1,11 +1,16 @@
-import { useState, useEffect, useTransition, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Button, SegmentedControl } from 'glisse';
+import { Navbar, type ActiveDomain } from './components/Navbar';
+import { InfoModal } from './components/InfoModal';
+import { BottomRightLegend } from './components/BottomRightLegend';
+import { SortingVisualizer } from './components/sorting/SortingVisualizer';
+import { GraphVisualizer } from './components/graphs/GraphVisualizer';
+import wayglimBg from './assets/wayglim-bg.png';
 import { Canvas } from './components/Canvas';
 import { CodePanel } from './components/CodePanel';
 import { TimelineControl } from './components/TimelineControl';
 import { CustomDropdown } from './components/CustomDropdown';
 import { ScoreBoard } from './components/ScoreBoard';
-import { ErrorBoundary } from './ErrorBoundary';
 import { getWeight } from './core/types';
 import type { GridNode, Snapshot, NodeType, Theme } from './core/types';
 import { dijkstra } from './core/algorithms/dijkstra';
@@ -20,8 +25,8 @@ import { generateMaze } from './core/algorithms/maze';
 import { generateCellularMaze } from './core/algorithms/maze/cellular';
 import { generateKruskalMaze } from './core/algorithms/maze/kruskal';
 import { generateRecursiveDivisionMaze } from './core/algorithms/maze/recursiveDivision';
-import { initAudio, playTone } from './utils/audio';
-
+import { initAudio, playTone, playSuccessChord } from './utils/audio';
+import { getBresenhamLine, type Point } from './utils/bresenham';
 
 const ROWS = 20;
 const COLS = 20;
@@ -54,15 +59,170 @@ const createInitialGrid = (start: {row: number, col: number}, end: {row: number,
   return grid;
 };
 
+const EMPTY_METRICS: AlgoMetrics = {
+  'Dijkstra': null, 'A*': null, 'BFS': null, 'DFS': null, 'GBFS': null,
+  'Bidirectional Dijkstra': null, 'Jump Point Search': null, 'Swarm': null
+};
+
+const THEME: Theme = {
+  startColor: '#22c55e',
+  endColor: '#ef4444',
+  wallColor: '#475569',
+  gridColor: '#0f172a',
+};
+
+const BRUSH_CONTROL_STYLE = { '--lg-tab-width': '68px' } as React.CSSProperties;
+const BRUSH_ITEMS = [
+  { value: 'wall', label: 'Wall' },
+  { value: 'swamp', label: 'Swamp' },
+  { value: 'mountain', label: 'Mount' },
+  { value: 'eraser', label: 'Eraser' }
+];
+
+interface PathfinderControlsProps {
+  currentBrush: BrushType;
+  algorithm: AlgorithmType;
+  mazeAlgorithm: MazeAlgorithmType;
+  isPlaying: boolean;
+  hasSnapshots: boolean;
+  onChangeBrush: (brush: BrushType) => void;
+  onSelectAlgorithm: (algo: AlgorithmType) => void;
+  onRun: () => void;
+  onEditGrid: () => void;
+  onReset: () => void;
+  onSelectMazeAlgorithm: (maze: MazeAlgorithmType) => void;
+  onGenerateMaze: () => void;
+}
+
+const PathfinderControls = React.memo<PathfinderControlsProps>(({
+  currentBrush,
+  algorithm,
+  mazeAlgorithm,
+  isPlaying,
+  hasSnapshots,
+  onChangeBrush,
+  onSelectAlgorithm,
+  onRun,
+  onEditGrid,
+  onReset,
+  onSelectMazeAlgorithm,
+  onGenerateMaze
+}) => {
+  const handleBrushChange = useCallback((val: string) => {
+    if (val && !isPlaying && !hasSnapshots) {
+      onChangeBrush(val as BrushType);
+    }
+  }, [isPlaying, hasSnapshots, onChangeBrush]);
+
+  const handleAlgorithmChange = useCallback((v: string) => {
+    onSelectAlgorithm(v as AlgorithmType);
+  }, [onSelectAlgorithm]);
+
+  const handleMazeChange = useCallback((v: string) => {
+    onSelectMazeAlgorithm(v as MazeAlgorithmType);
+  }, [onSelectMazeAlgorithm]);
+
+  return (
+    <>
+      {/* Paintbrush Palette with Glisse SegmentedControl */}
+      <div className="flex flex-col gap-2">
+        <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+          Paintbrush Tool
+        </label>
+        <div className={isPlaying ? 'cursor-not-allowed w-fit' : 'w-fit'}>
+          <SegmentedControl
+            className="ios-glass-control"
+            style={BRUSH_CONTROL_STYLE}
+            items={BRUSH_ITEMS}
+            value={currentBrush}
+            onValueChange={handleBrushChange}
+            aria-disabled={isPlaying || undefined}
+            inert={isPlaying}
+          />
+        </div>
+      </div>
+
+      {/* Target Algorithm */}
+      <div className="flex flex-col gap-2 pt-3 border-t border-white/12">
+        <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+          Pathfinding Algorithm
+        </label>
+        <CustomDropdown 
+          options={ALGORITHMS}
+          value={algorithm}
+          onChange={handleAlgorithmChange}
+          disabled={isPlaying}
+          aria-label="Pathfinding Algorithm"
+        />
+      </div>
+
+      {/* Execution Buttons */}
+      <div className="flex flex-col gap-2 pt-2">
+        <div className="flex gap-2">
+          <Button 
+            variant="filled"
+            tint="#2563eb"
+            onClick={hasSnapshots ? onEditGrid : onRun}
+            className="flex-1 font-semibold text-sm ios-glass-control ios-button"
+          >
+            {hasSnapshots ? 'Edit Grid' : 'Run Pathfinder'}
+          </Button>
+          <Button 
+            variant="glass"
+            onClick={onReset}
+            className="font-medium text-sm ios-glass-control ios-button"
+          >
+            Clear
+          </Button>
+        </div>
+
+        {/* Maze Generator */}
+        {!hasSnapshots && (
+          <div className="flex flex-col gap-2 pt-3 border-t border-white/12">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Maze Generator
+            </label>
+            <CustomDropdown 
+              options={MAZE_ALGORITHMS}
+              value={mazeAlgorithm}
+              onChange={handleMazeChange}
+              disabled={isPlaying || hasSnapshots}
+              aria-label="Maze Generator"
+            />
+            <Button 
+              variant="glass"
+              onClick={onGenerateMaze}
+              disabled={hasSnapshots || isPlaying}
+              className="w-full btn-compact-xs font-semibold ios-glass-control ios-button"
+            >
+              Generate Maze
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+});
+
 export default function App() {
+  const [activeDomain, setActiveDomain] = useState<ActiveDomain>('pathfinding');
+  const [visitedDomains, setVisitedDomains] = useState<Record<ActiveDomain, boolean>>({
+    pathfinding: true,
+    sorting: false,
+    graphs: false,
+  });
+  const [isInfoOpen, setIsInfoOpen] = useState<boolean>(false);
+
   const draggingNode = useRef<'start' | 'end' | null>(null);
-  const theme: Theme = {
-    startColor: '#22c55e', // Bright green
-    endColor: '#ef4444',   // Bright red
-    wallColor: '#475569',  // Slate 600
-    gridColor: '#0f172a',  // Slate 900
-  };
+  const lastDrawnCell = useRef<Point | null>(null);
+  const isPointerDrawing = useRef<boolean>(false);
+
+  const theme = THEME;
   
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
   const [grid, setGrid] = useState<GridNode[][]>(createInitialGrid({ row: 10, col: 5 }, { row: 10, col: 15 }));
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -70,45 +230,97 @@ export default function App() {
   const [algorithm, setAlgorithm] = useState<AlgorithmType>('Dijkstra');
   const [mazeAlgorithm, setMazeAlgorithm] = useState<MazeAlgorithmType>('Recursive Backtracker');
   const [currentBrush, setCurrentBrush] = useState<BrushType>('wall');
-  const [metrics, setMetrics] = useState<AlgoMetrics>({
-    'Dijkstra': null, 'A*': null, 'BFS': null, 'DFS': null, 'GBFS': null,
-    'Bidirectional Dijkstra': null, 'Jump Point Search': null, 'Swarm': null
-  });
+  const [metrics, setMetrics] = useState<AlgoMetrics>(EMPTY_METRICS);
   const [optimalStatus, setOptimalStatus] = useState<{optimal: number, actual: number, isSuboptimal: boolean, noPath: boolean} | null>(null);
-  const [playbackSpeed, setPlaybackSpeed] = useState(50); // ms per frame
-  const [, startTransition] = useTransition();
+  const [playbackSpeed, setPlaybackSpeed] = useState(40);
 
-  // Fix stale closures in Canvas MemoizedNodes
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
+
+  const snapshotsRef = useRef(snapshots);
+  snapshotsRef.current = snapshots;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const playbackSpeedRef = useRef(playbackSpeed);
+  playbackSpeedRef.current = playbackSpeed;
+  const currentIndexRef = useRef(currentIndex);
+  currentIndexRef.current = currentIndex;
+
   const stateRef = useRef({ currentBrush, hasSnapshots: snapshots.length > 0 });
   stateRef.current = { currentBrush, hasSnapshots: snapshots.length > 0 };
 
-  // Auto-playback logic
+  // Smooth 60fps RequestAnimationFrame playback loop with sub-millisecond pacing
   useEffect(() => {
-    if (isPlaying && currentIndex < snapshots.length - 1) {
-      const timer = setTimeout(() => {
-        startTransition(() => {
-          setCurrentIndex(prev => prev + 1);
-          
-          // Play synth tone based on playback progress for uniform pitch
-          const progress = (currentIndex + 1) / snapshots.length;
-          const nextSnap = snapshots[currentIndex + 1];
-          if (nextSnap.activeNodes.length > 0) {
-            const activeNode = nextSnap.grid[nextSnap.activeNodes[0].row][nextSnap.activeNodes[0].col];
-            // Stop playing synth when we reach the path tracing phase
-            if (activeNode.type !== 'path' && activeNode.type !== 'end') {
+    if (!isPlaying) return;
+
+    let animId: number;
+    let lastTime = performance.now();
+    let accumulated = 0;
+
+    const tick = (now: number) => {
+      if (!isPlayingRef.current) return;
+      const dt = Math.min(now - lastTime, 100);
+      lastTime = now;
+      accumulated += dt;
+
+      const speedDelay = Math.max(5, playbackSpeedRef.current);
+      if (accumulated >= speedDelay) {
+        const steps = Math.min(
+          Math.floor(accumulated / speedDelay),
+          10
+        );
+        accumulated %= speedDelay;
+
+        const snaps = snapshotsRef.current;
+        if (snaps.length > 0) {
+          const prev = currentIndexRef.current;
+          const nextIndex = Math.min(snaps.length - 1, prev + steps);
+          currentIndexRef.current = nextIndex;
+          setCurrentIndex(nextIndex);
+
+          const progress = nextIndex / snaps.length;
+          const nextSnap = snaps[nextIndex];
+          if (soundEnabledRef.current && nextSnap && nextSnap.activeNodes.length > 0) {
+            const activeNode = nextSnap.grid[nextSnap.activeNodes[0].row]?.[nextSnap.activeNodes[0].col];
+            if (activeNode && activeNode.type !== 'path' && activeNode.type !== 'end') {
               playTone(progress);
             }
           }
-        });
-      }, playbackSpeed);
-      return () => clearTimeout(timer);
-    } else if (currentIndex >= snapshots.length - 1) {
-      setIsPlaying(false);
+
+          if (nextIndex >= snaps.length - 1) {
+            setIsPlaying(false);
+            if (soundEnabledRef.current) playSuccessChord();
+          }
+        }
+      }
+
+      if (isPlayingRef.current) {
+        animId = requestAnimationFrame(tick);
+      }
+    };
+
+    animId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animId);
+  }, [isPlaying]);
+
+  const benchmarkRunIdRef = useRef(0);
+  const benchmarkTimersRef = useRef<number[]>([]);
+
+  const clearPendingBenchmarks = useCallback(() => {
+    benchmarkRunIdRef.current += 1;
+    for (const tid of benchmarkTimersRef.current) {
+      window.clearTimeout(tid);
     }
-  }, [isPlaying, currentIndex, snapshots.length, playbackSpeed]);
+    benchmarkTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearPendingBenchmarks, [clearPendingBenchmarks]);
 
   const executeAlgorithm = (algo: AlgorithmType) => {
-    initAudio(); // Start audio context on user interaction
+    if (soundEnabledRef.current) initAudio();
+    clearPendingBenchmarks();
+    const runId = benchmarkRunIdRef.current;
+
     let startNode = grid[10][5];
     let endNode = grid[10][15];
     for (const row of grid) {
@@ -118,7 +330,6 @@ export default function App() {
       }
     }
     
-    // Clear previous visited/path states but keep walls, swamps, and mountains
     const cleanGrid = grid.map(row => row.map(n => ({
       ...n,
       distance: Infinity,
@@ -132,11 +343,9 @@ export default function App() {
       isPath: false
     })));
 
-    // Helper to score algorithms only if they find a path
     const getScore = (snaps: Snapshot[]) => {
       const lastSnap = snaps[snaps.length - 1];
       if (!lastSnap) return null;
-      // If the last snapshot is backtracking or target reached, it succeeded
       if (lastSnap.description?.includes("Backtrack") || lastSnap.description?.includes("Target reached")) {
         let weight = 0;
         lastSnap.grid.forEach((row, r) => row.forEach((node, c) => {
@@ -144,154 +353,224 @@ export default function App() {
         }));
         return { ops: snaps.length, weight };
       }
-      return null; // Failed to find path
+      return null;
     };
 
-    // Get the visual snapshots for the currently selected algorithm first
-    let resultSnapshots: Snapshot[] = [];
-    switch (algo) {
-      case 'A*': resultSnapshots = astar({ grid: cleanGrid, startNode, endNode }); break;
-      case 'BFS': resultSnapshots = bfs({ grid: cleanGrid, startNode, endNode }); break;
-      case 'DFS': resultSnapshots = dfs({ grid: cleanGrid, startNode, endNode }); break;
-      case 'GBFS': resultSnapshots = gbfs({ grid: cleanGrid, startNode, endNode }); break;
-      case 'Bidirectional Dijkstra': resultSnapshots = bidirectional({ grid: cleanGrid, startNode, endNode }); break;
-      case 'Jump Point Search': resultSnapshots = jps({ grid: cleanGrid, startNode, endNode }); break;
-      case 'Swarm': resultSnapshots = swarm({ grid: cleanGrid, startNode, endNode }); break;
-      case 'Dijkstra':
-      default: resultSnapshots = dijkstra({ grid: cleanGrid, startNode, endNode }); break;
-    }
+    const runAlgo = (targetAlgo: AlgorithmType): Snapshot[] => {
+      switch (targetAlgo) {
+        case 'A*': return astar({ grid: cleanGrid, startNode, endNode });
+        case 'BFS': return bfs({ grid: cleanGrid, startNode, endNode });
+        case 'DFS': return dfs({ grid: cleanGrid, startNode, endNode });
+        case 'GBFS': return gbfs({ grid: cleanGrid, startNode, endNode });
+        case 'Bidirectional Dijkstra': return bidirectional({ grid: cleanGrid, startNode, endNode });
+        case 'Jump Point Search': return jps({ grid: cleanGrid, startNode, endNode });
+        case 'Swarm': return swarm({ grid: cleanGrid, startNode, endNode });
+        case 'Dijkstra':
+        default: return dijkstra({ grid: cleanGrid, startNode, endNode });
+      }
+    };
 
-    startTransition(() => {
-      setSnapshots(resultSnapshots);
-      setCurrentIndex(0);
-      setIsPlaying(true);
-    });
+    const resultSnapshots = runAlgo(algo);
 
-    // Run ALL algorithms asynchronously to populate the scoreboard without blocking the UI
-    setTimeout(() => {
-      const dijkstraSnaps = algo === 'Dijkstra' ? resultSnapshots : dijkstra({ grid: cleanGrid, startNode, endNode });
-      
-      const actualScoreObj = getScore(resultSnapshots);
-      const actualCost = actualScoreObj ? actualScoreObj.weight : Infinity;
+    setSnapshots(resultSnapshots);
+    currentIndexRef.current = 0;
+    setCurrentIndex(0);
+    setIsPlaying(true);
 
+    // Score active algorithm immediately
+    const actualScore = getScore(resultSnapshots);
+    setMetrics(prev => ({
+      ...prev,
+      [algo]: actualScore
+    }));
+
+    // Chunked async benchmark execution: yields between algorithms to guarantee <50ms tasks and zero >100ms stalls
+    const scheduleSlice = (fn: () => void, delayMs = 0) => {
+      const tid = window.setTimeout(() => {
+        if (benchmarkRunIdRef.current !== runId) return;
+        fn();
+      }, delayMs);
+      benchmarkTimersRef.current.push(tid);
+    };
+
+    const queueRemaining = (remaining: AlgorithmType[], idx: number, batch: Partial<AlgoMetrics>) => {
+      if (benchmarkRunIdRef.current !== runId) return;
+      if (idx >= remaining.length) {
+        setMetrics(prev => ({
+          ...prev,
+          ...batch
+        }));
+        return;
+      }
+      const currentAlgo = remaining[idx];
+      const snaps = runAlgo(currentAlgo);
+      batch[currentAlgo] = getScore(snaps);
+      scheduleSlice(() => queueRemaining(remaining, idx + 1, batch), 20);
+    };
+
+    const startBenchmarks = () => {
+      if (benchmarkRunIdRef.current !== runId) return;
+      const dijkstraSnaps = algo === 'Dijkstra' ? resultSnapshots : runAlgo('Dijkstra');
       const optimalScoreObj = getScore(dijkstraSnaps);
+      const actualCost = actualScore ? actualScore.weight : Infinity;
       const optimalCost = optimalScoreObj ? optimalScoreObj.weight : Infinity;
 
       if (actualCost === Infinity || optimalCost === Infinity) {
-        setOptimalStatus({
-          optimal: 0,
-          actual: 0,
-          isSuboptimal: false,
-          noPath: true
-        });
+        setOptimalStatus({ optimal: 0, actual: 0, isSuboptimal: false, noPath: true });
       } else {
-        setOptimalStatus({
-          optimal: optimalCost,
-          actual: actualCost,
-          isSuboptimal: actualCost > optimalCost,
-          noPath: false
-        });
+        setOptimalStatus({ optimal: optimalCost, actual: actualCost, isSuboptimal: actualCost > optimalCost, noPath: false });
       }
 
-      const actualScore = getScore(resultSnapshots);
+      const remainingAlgos: AlgorithmType[] = (
+        ['A*', 'BFS', 'DFS', 'GBFS', 'Bidirectional Dijkstra', 'Jump Point Search', 'Swarm'] as AlgorithmType[]
+      ).filter(a => a !== algo);
 
-      const computedMetrics = {
-        'Dijkstra': algo === 'Dijkstra' ? actualScore : getScore(dijkstraSnaps),
-        'A*': algo === 'A*' ? actualScore : getScore(astar({ grid: cleanGrid, startNode, endNode })),
-        'BFS': algo === 'BFS' ? actualScore : getScore(bfs({ grid: cleanGrid, startNode, endNode })),
-        'DFS': algo === 'DFS' ? actualScore : getScore(dfs({ grid: cleanGrid, startNode, endNode })),
-        'GBFS': algo === 'GBFS' ? actualScore : getScore(gbfs({ grid: cleanGrid, startNode, endNode })),
-        'Bidirectional Dijkstra': algo === 'Bidirectional Dijkstra' ? actualScore : getScore(bidirectional({ grid: cleanGrid, startNode, endNode })),
-        'Jump Point Search': algo === 'Jump Point Search' ? actualScore : getScore(jps({ grid: cleanGrid, startNode, endNode })),
-        'Swarm': algo === 'Swarm' ? actualScore : getScore(swarm({ grid: cleanGrid, startNode, endNode })),
+      const batchMetrics: Partial<AlgoMetrics> = {
+        'Dijkstra': algo === 'Dijkstra' ? actualScore : optimalScoreObj
       };
-      setMetrics(computedMetrics);
-    }, 10);
+
+      scheduleSlice(() => queueRemaining(remainingAlgos, 0, batchMetrics), 20);
+    };
+
+    scheduleSlice(startBenchmarks, 120);
   };
 
-  const handleRun = () => executeAlgorithm(algorithm);
+  const executeAlgorithmRef = useRef(executeAlgorithm);
+  executeAlgorithmRef.current = executeAlgorithm;
 
-  const handleReset = () => {
+  const algorithmRef = useRef(algorithm);
+  algorithmRef.current = algorithm;
+  const mazeAlgorithmRef = useRef(mazeAlgorithm);
+  mazeAlgorithmRef.current = mazeAlgorithm;
+
+  const handleRun = useCallback(() => {
+    executeAlgorithmRef.current(algorithmRef.current);
+  }, []);
+
+  const handleEditGrid = useCallback(() => {
+    clearPendingBenchmarks();
+    setSnapshots([]);
+    setIsPlaying(false);
+    currentIndexRef.current = 0;
+    setCurrentIndex(0);
+  }, [clearPendingBenchmarks]);
+
+  const handleSelectAlgorithm = useCallback((newAlgo: AlgorithmType) => {
+    setAlgorithm(newAlgo);
+    if (snapshotsRef.current.length > 0) {
+      executeAlgorithmRef.current(newAlgo);
+    }
+  }, []);
+
+  const handleTogglePlayPause = useCallback(() => {
+    setIsPlaying(prev => !prev);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    clearPendingBenchmarks();
     setIsPlaying(false);
     setSnapshots([]);
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
-    setMetrics({ 
-      'Dijkstra': null, 'A*': null, 'BFS': null, 'DFS': null, 'GBFS': null,
-      'Bidirectional Dijkstra': null, 'Jump Point Search': null, 'Swarm': null 
-    });
+    setMetrics(EMPTY_METRICS);
     setOptimalStatus(null);
     setGrid(createInitialGrid({ row: 10, col: 5 }, { row: 10, col: 15 }));
-  };
+  }, [clearPendingBenchmarks]);
 
-  const handleGenerateMaze = () => {
-    if (isPlaying) return;
+  const handleGenerateMaze = useCallback(() => {
+    if (isPlayingRef.current) return;
+    const currGrid = gridRef.current;
     let startPos = { row: 10, col: 5 };
     let endPos = { row: 10, col: 15 };
-    for (const row of grid) {
+    for (const row of currGrid) {
       for (const node of row) {
         if (node.type === 'start') startPos = { row: node.row, col: node.col };
         if (node.type === 'end') endPos = { row: node.row, col: node.col };
       }
     }
     
-    let newGrid = grid;
-    switch (mazeAlgorithm) {
-      case 'Recursive Backtracker': newGrid = generateMaze(grid, startPos, endPos); break;
-      case 'Cellular Automata': newGrid = generateCellularMaze(grid, startPos, endPos); break;
-      case 'Kruskal': newGrid = generateKruskalMaze(grid, startPos, endPos); break;
-      case 'Recursive Division': newGrid = generateRecursiveDivisionMaze(grid, startPos, endPos); break;
+    let newGrid = currGrid;
+    switch (mazeAlgorithmRef.current) {
+      case 'Recursive Backtracker': newGrid = generateMaze(currGrid, startPos, endPos); break;
+      case 'Cellular Automata': newGrid = generateCellularMaze(currGrid, startPos, endPos); break;
+      case 'Kruskal': newGrid = generateKruskalMaze(currGrid, startPos, endPos); break;
+      case 'Recursive Division': newGrid = generateRecursiveDivisionMaze(currGrid, startPos, endPos); break;
     }
     setGrid(newGrid);
     setSnapshots([]);
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
-  };
-
-  const handleScrub = (index: number) => {
-    setIsPlaying(false);
-    startTransition(() => {
-      setCurrentIndex(index);
-    });
-  };
-
-  const handleMouseUp = () => {
-    draggingNode.current = null;
-  };
-
-  useEffect(() => {
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => window.removeEventListener('mouseup', handleMouseUp);
   }, []);
 
-  const applyBrush = (row: number, col: number) => {
-    if (stateRef.current.hasSnapshots) return; // Disable drawing if algo ran
+  const handleScrub = useCallback((index: number) => {
+    setIsPlaying(false);
+    currentIndexRef.current = index;
+    setCurrentIndex(index);
+  }, []);
+
+  const handleToggleInfo = useCallback(() => setIsInfoOpen(prev => !prev), []);
+  const handleCloseInfo = useCallback(() => setIsInfoOpen(false), []);
+  const handleToggleSound = useCallback(() => setSoundEnabled(prev => !prev), []);
+
+  const handleSelectDomain = useCallback((domain: ActiveDomain) => {
+    setIsPlaying(false);
+    setActiveDomain(domain);
+    setVisitedDomains((prev) => (prev[domain] ? prev : { ...prev, [domain]: true }));
+  }, []);
+
+  const handlePointerUp = useCallback(() => {
+    isPointerDrawing.current = false;
+    draggingNode.current = null;
+    lastDrawnCell.current = null;
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [handlePointerUp]);
+
+  const applyBrushInterpolated = (from: Point, to: Point) => {
+    if (stateRef.current.hasSnapshots) return;
+    const points = getBresenhamLine(from, to);
+
     setGrid(prevGrid => {
+      let modified = false;
       const newGrid = [...prevGrid];
-      const node = newGrid[row][col];
-      if (node.type === 'start' || node.type === 'end') return prevGrid;
-      
+      const clonedRows = new Set<number>();
       const brush = stateRef.current.currentBrush;
+
       let targetType: NodeType = 'unvisited';
       if (brush === 'wall') targetType = 'wall';
       else if (brush === 'swamp') targetType = 'swamp';
       else if (brush === 'mountain') targetType = 'mountain';
-      
-      if (node.type !== targetType) {
-        newGrid[row] = [...newGrid[row]];
-        newGrid[row][col] = { ...node, type: targetType };
-        return newGrid;
+
+      for (const pt of points) {
+        if (pt.row >= 0 && pt.row < ROWS && pt.col >= 0 && pt.col < COLS) {
+          const node = newGrid[pt.row][pt.col];
+          if (node.type !== 'start' && node.type !== 'end' && node.type !== targetType) {
+            if (!clonedRows.has(pt.row)) {
+              newGrid[pt.row] = [...newGrid[pt.row]];
+              clonedRows.add(pt.row);
+            }
+            newGrid[pt.row][pt.col] = { ...node, type: targetType };
+            modified = true;
+          }
+        }
       }
-      return prevGrid;
+
+      return modified ? newGrid : prevGrid;
     });
   };
 
   const moveNode = (row: number, col: number, type: 'start' | 'end') => {
     setGrid(prevGrid => {
       const newGrid = [...prevGrid];
-      
-      // Validate bounds and not overlapping
       if (newGrid[row][col].type === 'start' || newGrid[row][col].type === 'end') return prevGrid;
 
-      // Find the existing node and clear it
       let foundRow = -1;
       let foundCol = -1;
       for (let r = 0; r < ROWS; r++) {
@@ -310,254 +589,181 @@ export default function App() {
         newGrid[foundRow][foundCol] = { ...newGrid[foundRow][foundCol], type: 'unvisited' };
       }
 
-      // Set new
       newGrid[row] = [...newGrid[row]];
       newGrid[row][col] = { ...newGrid[row][col], type: type };
-      
       return newGrid;
     });
   };
 
-  const handleMouseDown = (row: number, col: number) => {
+  const handlePointerDown = useCallback((row: number, col: number) => {
     if (stateRef.current.hasSnapshots) return;
-    const node = grid[row][col];
-    
-    draggingNode.current = null; // Clear stuck drag states
-    
+    const node = gridRef.current[row][col];
+    draggingNode.current = null;
+    isPointerDrawing.current = true;
+
     if (node.type === 'start') {
       draggingNode.current = 'start';
+      lastDrawnCell.current = { row, col };
       return;
     }
     if (node.type === 'end') {
       draggingNode.current = 'end';
+      lastDrawnCell.current = { row, col };
       return;
     }
-    
-    applyBrush(row, col);
-  };
 
-  const handleMouseEnter = (row: number, col: number) => {
+    lastDrawnCell.current = { row, col };
+    applyBrushInterpolated({ row, col }, { row, col });
+  }, []);
+
+  const handlePointerMove = useCallback((row: number, col: number) => {
     if (stateRef.current.hasSnapshots) return;
-    
+    if (!isPointerDrawing.current && !draggingNode.current) return;
+
+    if (lastDrawnCell.current && lastDrawnCell.current.row === row && lastDrawnCell.current.col === col) {
+      return;
+    }
+
     if (draggingNode.current) {
+      lastDrawnCell.current = { row, col };
       moveNode(row, col, draggingNode.current);
       return;
     }
-    
-    applyBrush(row, col);
-  };
 
-  // Determine current grid to show:
+    if (lastDrawnCell.current) {
+      applyBrushInterpolated(lastDrawnCell.current, { row, col });
+      lastDrawnCell.current = { row, col };
+    } else {
+      lastDrawnCell.current = { row, col };
+      applyBrushInterpolated({ row, col }, { row, col });
+    }
+  }, []);
+
   const currentSnapshot = snapshots[currentIndex];
   const displayGrid = currentSnapshot ? currentSnapshot.grid : grid;
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden flex text-cyan-50 selection:bg-cyan-500/30">
-
-      {/* Main 3D Canvas Area */}
-      <div className="absolute inset-0 z-10 flex items-center justify-center">
-        <Canvas 
-          grid={displayGrid}
-          theme={theme}
-          onNodeClick={handleMouseDown}
-          onNodeMouseEnter={handleMouseEnter}
+    <div className="app-shell min-h-dvh lg:h-screen w-full overflow-x-hidden lg:overflow-hidden flex flex-col gap-2.5 sm:gap-3 p-2.5 sm:p-3 relative isolate text-slate-100">
+      {/* Static 1920x1080 Wayglim backdrop image (zero WebGL2 runtime overhead) */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-black">
+        <img
+          src={wayglimBg}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          className="w-full h-full object-cover select-none"
         />
       </div>
 
-      {/* Floating HUD Panels */}
-      
-      {/* Top Left HUD */}
-      <div className="absolute top-8 left-8 bottom-28 z-50 w-72 flex flex-col pointer-events-none">
-        <div className="hud-panel p-4 border-cyan-500/30 relative z-50 pointer-events-auto flex-shrink-0">
-          <h1 className="text-xl font-bold text-cyan-400 mb-0.5 tracking-[0.2em] uppercase drop-shadow-[0_0_10px_cyan]">
-            AlgoVision
-          </h1>
-          <p className="text-cyan-500/50 text-[10px] font-semibold tracking-widest uppercase mb-3">Sys.Pathfinder v3.0</p>
-          
-          {/* Legend */}
-          <div className="flex flex-wrap gap-x-2 gap-y-1.5 mb-4 text-[9px] uppercase tracking-wider font-bold text-cyan-500/80">
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-emerald-500 border border-emerald-300"></div> START</div>
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-rose-500 border border-rose-300"></div> END</div>
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-amber-400 border border-white"></div> PATH</div>
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-slate-600 border border-slate-500"></div> WALL</div>
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-teal-600 border border-teal-500"></div> SWAMP (5)</div>
-            <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-violet-700 border border-violet-500"></div> MOUNT (10)</div>
-          </div>
-          
-          <div className="space-y-4">
-            <div className="relative z-[60]">
-              <label className="text-[9px] font-bold text-cyan-500/80 uppercase tracking-widest mb-1 block">
-                Target Algorithm
-              </label>
-              <CustomDropdown 
-                options={ALGORITHMS}
-                value={algorithm}
-                onChange={(v) => {
-                  const newAlgo = v as AlgorithmType;
-                  setAlgorithm(newAlgo);
-                  if (snapshots.length > 0) {
-                    executeAlgorithm(newAlgo);
-                  }
-                }}
-                disabled={isPlaying}
-              />
-            </div>
+      {/* Top Navbar */}
+      <Navbar
+        activeDomain={activeDomain}
+        onSelectDomain={handleSelectDomain}
+        onToggleInfo={handleToggleInfo}
+        isInfoOpen={isInfoOpen}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+      />
 
-            <div className="space-y-1.5 relative z-[55]">
-              <label className="text-[9px] font-bold text-cyan-500/80 uppercase tracking-widest mb-1 block">
-                Paintbrush Tool
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  { id: 'wall', label: 'Wall (∞)' },
-                  { id: 'swamp', label: 'Swamp (5)' },
-                  { id: 'mountain', label: 'Mount (10)' },
-                  { id: 'eraser', label: 'Eraser' }
-                ].map((brush) => (
-                  <button
-                    key={brush.id}
-                    onClick={() => setCurrentBrush(brush.id as BrushType)}
-                    disabled={isPlaying || snapshots.length > 0}
-                    className={`py-1.5 px-1.5 text-[9px] font-bold tracking-widest uppercase transition-all border ${
-                      currentBrush === brush.id 
-                        ? 'bg-cyan-500/30 border-cyan-400 text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.3)]' 
-                        : 'bg-cyan-950/20 border-cyan-900/50 text-cyan-600 hover:bg-cyan-900/40 hover:border-cyan-500/30'
-                    } ${snapshots.length > 0 || isPlaying ? 'opacity-30 cursor-not-allowed' : ''}`}
-                  >
-                    {brush.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+      {/* Info Guide Popout Modal */}
+      <InfoModal
+        isOpen={isInfoOpen}
+        onClose={handleCloseInfo}
+        activeDomain={activeDomain}
+      />
 
-            <div className="flex flex-col gap-3">
-              <div className="flex gap-2">
-                {snapshots.length === 0 ? (
-                  <button 
-                    onClick={handleRun}
-                    className="flex-1 py-2 px-3 bg-cyan-500/20 hover:bg-cyan-400/30 border border-cyan-500/50 text-cyan-50 font-bold tracking-[0.2em] text-[10px] transition-all"
-                  >
-                    EXECUTE
-                  </button>
-                ) : (
-                  <button 
-                    onClick={() => {
-                      setSnapshots([]);
-                      setIsPlaying(false);
-                      setCurrentIndex(0);
-                    }}
-                    className="flex-1 py-2 px-3 bg-yellow-500/20 hover:bg-yellow-400/30 border border-yellow-500/50 text-yellow-100 font-bold tracking-[0.2em] text-[10px] transition-all"
-                  >
-                    EDIT MAZE
-                  </button>
-                )}
-                <button 
-                  onClick={handleReset}
-                  className="flex-1 py-2 px-3 bg-red-500/20 hover:bg-red-400/30 border border-red-500/50 text-red-100 font-bold tracking-[0.2em] text-[10px] transition-all"
-                >
-                  CLEAR ALL
-                </button>
-              </div>
-              <AnimatePresence>
-                {snapshots.length === 0 && (
-                  <motion.div 
-                    initial={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                    animate={{ opacity: 1, height: 'auto', overflow: 'visible' }}
-                    exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                    transition={{ duration: 0.3 }}
-                    className="space-y-3 border-t border-cyan-500/30 relative z-[50]"
-                  >
-                    <div className="pt-3 space-y-3">
-                      <div>
-                        <label className="text-[9px] font-bold text-emerald-500/80 uppercase tracking-widest mb-1.5 block">
-                          Maze Generator
-                        </label>
-                        <CustomDropdown 
-                          options={MAZE_ALGORITHMS}
-                          value={mazeAlgorithm}
-                          onChange={(v) => setMazeAlgorithm(v as MazeAlgorithmType)}
-                          disabled={isPlaying || snapshots.length > 0}
-                        />
-                      </div>
-                      
-                      <button 
-                        onClick={handleGenerateMaze}
-                        disabled={snapshots.length > 0 || isPlaying}
-                        className="w-full py-2 px-3 bg-emerald-500/20 hover:bg-emerald-400/30 border border-emerald-500/50 text-emerald-100 font-bold tracking-[0.2em] text-[10px] transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-emerald-500/20"
-                      >
-                        BUILD MAZE
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-        </div>
-
-        <AnimatePresence>
-          {snapshots.length > 0 && currentSnapshot && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              transition={{ duration: 0.4, delay: 0.1 }}
-              className="pointer-events-auto flex-1 min-h-0 flex flex-col w-full max-w-full"
-            >
-              <CodePanel 
-                algorithm={algorithm} 
-                currentLine={currentSnapshot.currentLine} 
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Top Right HUD: Scoreboard */}
-      <div className="absolute top-8 right-8 z-50 pointer-events-none flex flex-col gap-6 bottom-28 w-80">
-        <div className="pointer-events-auto flex-shrink-0">
-          <ScoreBoard metrics={metrics} currentAlgorithm={algorithm} />
-        </div>
-      </div>
-
-      {/* Optimal Checker Badge */}
-      {snapshots.length > 0 && optimalStatus && (
-        <div className="absolute top-8 left-1/2 -translate-x-1/2 z-50 pointer-events-auto">
-          {optimalStatus.noPath ? (
-            <div className="hud-panel px-6 py-3 border-yellow-500/50 bg-yellow-950/40 flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-yellow-500 shadow-[0_0_10px_yellow] animate-pulse" />
-              <span className="text-yellow-400 font-bold tracking-widest text-[10px] uppercase">
-                No Valid Path Found
-              </span>
-            </div>
-          ) : optimalStatus.isSuboptimal ? (
-            <div className="hud-panel px-6 py-3 border-red-500/50 bg-red-950/40 flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_10px_red] animate-pulse" />
-              <span className="text-red-400 font-bold tracking-widest text-[10px] uppercase">
-                Suboptimal Path Found: Path Weight {optimalStatus.actual} (Optimal is {optimalStatus.optimal})
-              </span>
-            </div>
-          ) : (
-            <div className="hud-panel px-6 py-3 border-emerald-500/50 bg-emerald-950/40 flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_#10b981]" />
-              <span className="text-emerald-400 font-bold tracking-widest text-[10px] uppercase">
-                Optimal Path Guaranteed (Path Weight {optimalStatus.actual})
-              </span>
-            </div>
-          )}
+      {/* Lazy-mounted persistent domain views (hidden when inactive to prevent unmount/remount stalls) */}
+      {visitedDomains.sorting && (
+        <div
+          aria-hidden={activeDomain !== 'sorting'}
+          className={activeDomain === 'sorting' ? "flex-1 flex flex-col min-h-0 lg:h-full lg:overflow-hidden relative z-10" : "hidden"}
+        >
+          <SortingVisualizer
+            isActive={activeDomain === 'sorting'}
+            soundEnabled={soundEnabled}
+          />
         </div>
       )}
 
-      {/* Bottom HUD */}
-      {snapshots.length > 0 && currentSnapshot && (
+      {visitedDomains.graphs && (
+        <div
+          aria-hidden={activeDomain !== 'graphs'}
+          className={activeDomain === 'graphs' ? "flex-1 flex flex-col min-h-0 lg:h-full lg:overflow-hidden relative z-10" : "hidden"}
+        >
+          <GraphVisualizer
+            isActive={activeDomain === 'graphs'}
+            soundEnabled={soundEnabled}
+          />
+        </div>
+      )}
+
+      <div
+        aria-hidden={activeDomain !== 'pathfinding'}
+        className={activeDomain === 'pathfinding' ? "flex-1 flex flex-col lg:flex-row gap-2.5 sm:gap-3 min-h-0 lg:overflow-hidden relative z-10" : "hidden"}
+      >
+        {/* Left Sidebar: Floating Liquid Glass Inspector */}
+        <aside aria-label="Pathfinder controls" className="lg-glass rounded-[24px] overflow-hidden order-2 lg:order-1 w-full lg:w-80 xl:w-[344px] lg:h-full flex flex-col z-20 flex-shrink-0">
+          <div className="flex-1 lg:overflow-y-auto p-4 flex flex-col gap-4">
+          <PathfinderControls
+            currentBrush={currentBrush}
+            algorithm={algorithm}
+            mazeAlgorithm={mazeAlgorithm}
+            isPlaying={isPlaying}
+            hasSnapshots={snapshots.length > 0}
+            onChangeBrush={setCurrentBrush}
+            onSelectAlgorithm={handleSelectAlgorithm}
+            onRun={handleRun}
+            onEditGrid={handleEditGrid}
+            onReset={handleReset}
+            onSelectMazeAlgorithm={setMazeAlgorithm}
+            onGenerateMaze={handleGenerateMaze}
+          />
+
+          {/* Pseudocode Panel - Always visible */}
+          <CodePanel 
+            algorithm={algorithm} 
+            currentLine={currentSnapshot?.currentLine || 1} 
+          />
+          </div>
+        </aside>
+
+        {/* Center Arena */}
+        <main className="order-1 lg:order-2 h-[340px] sm:h-[420px] lg:h-full lg:flex-1 flex flex-col relative overflow-hidden">
+          <div className="flex-1 w-full h-full flex items-center justify-center p-2 sm:p-4">
+            <Canvas 
+              grid={displayGrid}
+              theme={theme}
+              isPlaying={isPlaying}
+              onNodePointerDown={handlePointerDown}
+              onNodePointerMove={handlePointerMove}
+            />
+          </div>
+        </main>
+
+        {/* Right Sidebar: Floating Liquid Glass Leaderboard & Legend */}
+        <aside aria-label="Pathfinder leaderboard" className="lg-glass rounded-[24px] overflow-hidden order-3 w-full lg:w-80 xl:w-[344px] lg:h-full flex flex-col justify-between z-20 flex-shrink-0">
+          <div className="flex-1 lg:overflow-y-auto">
+            <ScoreBoard 
+              metrics={metrics} 
+              currentAlgorithm={algorithm}
+              optimalStatus={optimalStatus}
+              onSelectAlgorithm={handleSelectAlgorithm}
+            />
+          </div>
+          <BottomRightLegend domain="pathfinding" />
+        </aside>
+      </div>
+
+      {/* Bottom Playback HUD Bar (kept mounted to prevent flex relayout spikes on Run Pathfinder) */}
+      {activeDomain === 'pathfinding' && (
         <TimelineControl 
           currentIndex={currentIndex}
           totalSnapshots={snapshots.length}
           isPlaying={isPlaying}
-          onPlayPause={() => setIsPlaying(!isPlaying)}
+          onPlayPause={handleTogglePlayPause}
           onScrub={handleScrub}
           onReset={handleReset}
-          description={currentSnapshot.description || ""}
+          description={currentSnapshot?.description || ""}
           speed={playbackSpeed}
           onSpeedChange={setPlaybackSpeed}
         />

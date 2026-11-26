@@ -1,0 +1,32 @@
+.ios-glass-control {
+  --lg-glass-bend: 0.25;
+  --lg-glass-dispersion: 0.10;
+  --lg-blur: 6px;
+  --lg-rim-shine: 0.18;
+}
+
+.ios-glass-panel {
+  --lg-glass-bend: 0.14;
+  --lg-glass-dispersion: 0.06;
+  --lg-blur: 22px;
+  --lg-rim-shine: 0.14;
+}
+
+@supports (corner-shape: squircle) {
+  .ios-glass-panel { corner-shape: squircle; }
+}
+
+[data-reduce-transparency="true"] .ios-glass-control,
+[data-reduce-transparency="true"] .ios-glass-panel {
+  --lg-glass-bend: 0;
+  --lg-glass-dispersion: 0;
+  --lg-blur: 0px;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-reduce-transparency="true"] .ios-glass-control:not([data-variant="filled"]):not(.lg-tab-bar):not(.lg-segmented):not(.lg-tab-lens),
+[data-reduce-transparency="true"] .ios-glass-panel:not([data-variant="filled"]):not(.lg-tab-lens) {
+  background: var(--ios-bg-elevated) !important;
+  border: 1px solid var(--ios-separator-opaque) !important;
+}
