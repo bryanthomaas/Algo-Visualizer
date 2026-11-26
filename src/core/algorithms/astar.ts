@@ -1,14 +1,15 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
 import { getWeight } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function astar({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
   // Simple Manhattan distance heuristic
   const heuristic = (nodeA: GridNode, nodeB: GridNode) => {
-      return Math.abs(nodeA.row - nodeB.row) + Math.abs(nodeA.col - nodeB.col);
+    return Math.abs(nodeA.row - nodeB.row) + Math.abs(nodeA.col - nodeB.col);
   };
 
-  const snapshots: Snapshot[] = [];
-  let currentGrid = grid.map(row => row.map(node => ({ ...node, f: Infinity, g: Infinity })));
+  const collector = new SnapshotCollector();
+  const currentGrid = grid.map(row => row.map(node => ({ ...node, f: Infinity, g: Infinity })));
   
   const start = currentGrid[startNode.row][startNode.col];
   const end = currentGrid[endNode.row][endNode.col];
@@ -20,13 +21,12 @@ export function astar({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] 
   const openSet: (GridNode & { f: number, g: number })[] = [start];
 
   const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue: openSet.map(n => ({ row: n.row, col: n.col })),
-      description: desc
-    });
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
   takeSnapshot(1, [start], "Initialize open set");
@@ -52,41 +52,39 @@ export function astar({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] 
       break;
     }
 
-        current.isVisited = true;
+    current.isVisited = true;
 
     const neighbors = getNeighbors(current, currentGrid);
     for (const neighbor of neighbors) {
-        if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
+      if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
+      
+      const tentativeG = current.g + getWeight(neighbor.type);
+      
+      if (tentativeG < neighbor.g) {
+        neighbor.previousNode = current;
+        neighbor.g = tentativeG;
+        neighbor.f = neighbor.g + heuristic(neighbor, end);
+        neighbor.distance = tentativeG; // Track absolute search depth
         
-        const tentativeG = current.g + getWeight(neighbor.type);
-        
-        if (tentativeG < neighbor.g) {
-            neighbor.previousNode = current;
-            neighbor.g = tentativeG;
-            neighbor.f = neighbor.g + heuristic(neighbor, end);
-            neighbor.distance = tentativeG; // Track absolute search depth
-            
-            if (!openSet.find(n => n.row === neighbor.row && n.col === neighbor.col)) {
-                openSet.push(neighbor);
-            }
+        if (!openSet.find(n => n.row === neighbor.row && n.col === neighbor.col)) {
+          openSet.push(neighbor);
         }
+      }
     }
     takeSnapshot(6, [current], "Updated neighbors");
   }
 
   // Backtrack
   let currentNode: GridNode | null = currentGrid[end.row][end.col];
-  const path: GridNode[] = [];
   if (currentNode.previousNode !== null || (currentNode.row === start.row && currentNode.col === start.col)) {
-      while (currentNode !== null) {
-        path.unshift(currentNode);
-            currentNode.isPath = true;
-        currentNode = currentNode.previousNode;
-        takeSnapshot(9, [], "Backtracking path...");
-      }
+    while (currentNode !== null) {
+      currentNode.isPath = true;
+      currentNode = currentNode.previousNode;
+      takeSnapshot(9, [], "Backtracking path...");
+    }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }
 
 function getNeighbors(node: GridNode, grid: any[][]) {

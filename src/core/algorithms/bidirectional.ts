@@ -1,9 +1,10 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
 import { getWeight } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function bidirectional({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
-  const snapshots: Snapshot[] = [];
-  let currentGrid = grid.map(row => row.map(node => ({ ...node, distanceF: Infinity, distanceB: Infinity })));
+  const collector = new SnapshotCollector();
+  const currentGrid = grid.map(row => row.map(node => ({ ...node, distanceF: Infinity, distanceB: Infinity })));
   
   const start = currentGrid[startNode.row][startNode.col];
   const end = currentGrid[endNode.row][endNode.col];
@@ -18,14 +19,12 @@ export function bidirectional({ grid, startNode, endNode }: AlgorithmProps): Sna
   const openSetB: (GridNode & { distanceF: number, distanceB: number })[] = [end];
 
   const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
-    const queue = [...openSetF, ...openSetB].map(n => ({ row: n.row, col: n.col }));
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue,
-      description: desc
-    });
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
   takeSnapshot(1, [start, end], "Initialize forward and backward queues");
@@ -90,13 +89,10 @@ export function bidirectional({ grid, startNode, endNode }: AlgorithmProps): Sna
 
   // Backtrack
   if (meetingNode) {
-    const path: GridNode[] = [];
-    
     // Forward path
     let curr: GridNode | null = meetingNode;
     while (curr !== null) {
       if (curr.type !== 'start' && curr.type !== 'end') curr.isPath = true;
-      path.push(curr);
       curr = curr.previousNode;
       takeSnapshot(11, [], "Backtracking forward path...");
     }
@@ -105,13 +101,12 @@ export function bidirectional({ grid, startNode, endNode }: AlgorithmProps): Sna
     curr = (meetingNode as any).previousNodeB || null;
     while (curr !== null) {
       if (curr.type !== 'start' && curr.type !== 'end') curr.isPath = true;
-      path.unshift(curr);
       curr = (curr as any).previousNodeB || null;
       takeSnapshot(12, [], "Backtracking backward path...");
     }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }
 
 function getNeighbors(node: GridNode, grid: any[][]) {

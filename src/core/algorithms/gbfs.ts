@@ -1,12 +1,13 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function gbfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
   const heuristic = (nodeA: GridNode, nodeB: GridNode) => {
-      return Math.abs(nodeA.row - nodeB.row) + Math.abs(nodeA.col - nodeB.col);
+    return Math.abs(nodeA.row - nodeB.row) + Math.abs(nodeA.col - nodeB.col);
   };
 
-  const snapshots: Snapshot[] = [];
-  let currentGrid = grid.map(row => row.map(node => ({ ...node, distance: Infinity })));
+  const collector = new SnapshotCollector();
+  const currentGrid = grid.map(row => row.map(node => ({ ...node, distance: Infinity })));
   
   const start = currentGrid[startNode.row][startNode.col];
   const end = currentGrid[endNode.row][endNode.col];
@@ -17,13 +18,12 @@ export function gbfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
   const openSet: (GridNode & { h: number })[] = [{...start, h: heuristic(start, end)}];
 
   const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue: openSet.map(n => ({ row: n.row, col: n.col })),
-      description: desc
-    });
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
   takeSnapshot(1, [start], "Initialize priority queue");
@@ -51,30 +51,28 @@ export function gbfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
 
     const neighbors = getNeighbors(current, currentGrid);
     for (const neighbor of neighbors) {
-        if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
-        
-        if (neighbor.distance === Infinity) {
-            neighbor.previousNode = current;
-            neighbor.distance = current.distance + 1;
-            openSet.push({...neighbor, h: heuristic(neighbor, end)});
-        }
+      if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
+      
+      if (neighbor.distance === Infinity) {
+        neighbor.previousNode = current;
+        neighbor.distance = current.distance + 1;
+        openSet.push({...neighbor, h: heuristic(neighbor, end)});
+      }
     }
     takeSnapshot(6, [current], "Updated neighbors");
   }
 
   // Backtrack
   let currentNode: GridNode | null = currentGrid[end.row][end.col];
-  const path: GridNode[] = [];
   if (currentNode.previousNode !== null || (currentNode.row === start.row && currentNode.col === start.col)) {
-      while (currentNode !== null) {
-        path.unshift(currentNode);
-        currentNode.isPath = true;
-        currentNode = currentNode.previousNode;
-        takeSnapshot(9, [], "Backtracking path...");
-      }
+    while (currentNode !== null) {
+      currentNode.isPath = true;
+      currentNode = currentNode.previousNode;
+      takeSnapshot(9, [], "Backtracking path...");
+    }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }
 
 function getNeighbors(node: GridNode, grid: GridNode[][]) {

@@ -1,8 +1,9 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function jps({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
-  const snapshots: Snapshot[] = [];
-  let currentGrid = grid.map(row => row.map(node => ({ ...node, f: Infinity, g: Infinity })));
+  const collector = new SnapshotCollector();
+  const currentGrid = grid.map(row => row.map(node => ({ ...node, f: Infinity, g: Infinity })));
   
   const start = currentGrid[startNode.row][startNode.col];
   const end = currentGrid[endNode.row][endNode.col];
@@ -14,13 +15,12 @@ export function jps({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
   const openSet: (GridNode & { f: number, g: number })[] = [start];
 
   const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue: openSet.map(n => ({ row: n.row, col: n.col })),
-      description: desc
-    });
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
   takeSnapshot(1, [start], "Initialize open set");
@@ -107,30 +107,28 @@ export function jps({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
 
   // Backtrack
   let currentNode: GridNode | null = currentGrid[end.row][end.col];
-  const path: GridNode[] = [];
   if (currentNode.previousNode !== null || (currentNode.row === start.row && currentNode.col === start.col)) {
-      while (currentNode !== null) {
-        path.unshift(currentNode);
-        // Paint the straight line between jumps
-        if (currentNode.previousNode) {
-          const pr = currentNode.previousNode.row;
-          const pc = currentNode.previousNode.col;
-          const dr = Math.sign(currentNode.row - pr);
-          const dc = Math.sign(currentNode.col - pc);
-          let r = pr + dr;
-          let c = pc + dc;
-          while (r !== currentNode.row || c !== currentNode.col) {
-            const stepNode = currentGrid[r][c];
-            if (stepNode.type !== 'start' && stepNode.type !== 'end') stepNode.isPath = true;
-            r += dr;
-            c += dc;
-          }
+    while (currentNode !== null) {
+      // Paint the straight line between jumps
+      if (currentNode.previousNode) {
+        const pr = currentNode.previousNode.row;
+        const pc = currentNode.previousNode.col;
+        const dr = Math.sign(currentNode.row - pr);
+        const dc = Math.sign(currentNode.col - pc);
+        let r = pr + dr;
+        let c = pc + dc;
+        while (r !== currentNode.row || c !== currentNode.col) {
+          const stepNode = currentGrid[r][c];
+          if (stepNode.type !== 'start' && stepNode.type !== 'end') stepNode.isPath = true;
+          r += dr;
+          c += dc;
         }
-        currentNode.isPath = true;
-        currentNode = currentNode.previousNode;
-        takeSnapshot(9, [], "Backtracking path...");
       }
+      currentNode.isPath = true;
+      currentNode = currentNode.previousNode;
+      takeSnapshot(9, [], "Backtracking path...");
+    }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }

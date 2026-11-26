@@ -1,8 +1,9 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function dfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
-  const snapshots: Snapshot[] = [];
-  let currentGrid = grid.map(row => row.map(node => ({ ...node })));
+  const collector = new SnapshotCollector();
+  const currentGrid = grid.map(row => row.map(node => ({ ...node })));
   
   const start = currentGrid[startNode.row][startNode.col];
   const end = currentGrid[endNode.row][endNode.col];
@@ -12,13 +13,12 @@ export function dfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
   const stack: GridNode[] = [start];
   
   const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue: stack.map(n => ({ row: n.row, col: n.col })),
-      description: desc
-    });
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
   takeSnapshot(1, [start], "Initialize stack with start node");
@@ -40,34 +40,30 @@ export function dfs({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
     current.isVisited = true;
 
     const neighbors = getNeighbors(current, currentGrid);
-    // Reverse neighbors to explore top/left first if desired, or just push normally
     for (let i = neighbors.length - 1; i >= 0; i--) {
-        const neighbor = neighbors[i];
-        if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
-        
-        // We set previousNode here, but DFS might overwrite it if reached via multiple paths
-        if (!neighbor.previousNode) {
-             neighbor.previousNode = current;
-             neighbor.distance = current.distance === Infinity ? 1 : current.distance + 1;
-        }
-        stack.push(neighbor);
+      const neighbor = neighbors[i];
+      if (neighbor.type === 'wall' || neighbor.isVisited || neighbor.type === 'start') continue;
+      
+      if (!neighbor.previousNode) {
+        neighbor.previousNode = current;
+        neighbor.distance = current.distance === Infinity ? 1 : current.distance + 1;
+      }
+      stack.push(neighbor);
     }
     takeSnapshot(7, [current], "Pushed unvisited neighbors to stack");
   }
 
   // Backtrack
   let currentNode: GridNode | null = currentGrid[end.row][end.col];
-  const path: GridNode[] = [];
   if (currentNode.previousNode !== null || (currentNode.row === start.row && currentNode.col === start.col)) {
-      while (currentNode !== null) {
-        path.unshift(currentNode);
-        currentNode.isPath = true;
-        currentNode = currentNode.previousNode;
-        takeSnapshot(9, [], "Backtracking path...");
-      }
+    while (currentNode !== null) {
+      currentNode.isPath = true;
+      currentNode = currentNode.previousNode;
+      takeSnapshot(9, [], "Backtracking path...");
+    }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }
 
 function getNeighbors(node: GridNode, grid: GridNode[][]) {

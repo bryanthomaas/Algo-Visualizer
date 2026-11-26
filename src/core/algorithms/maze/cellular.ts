@@ -1,4 +1,5 @@
 import type { GridNode, NodeType } from '../../types';
+import { bridgeMazeConnectivity } from './connectivity';
 
 export function generateCellularMaze(grid: GridNode[][], startNode: {row: number, col: number}, endNode: {row: number, col: number}): GridNode[][] {
   const ROWS = grid.length;
@@ -45,12 +46,14 @@ export function generateCellularMaze(grid: GridNode[][], startNode: {row: number
     currentGrid = nextGrid;
   }
 
-  // Clear start and end points and their neighbors
+  // Clear start and end points and their neighbors (including border positions)
   const clearArea = (r: number, c: number) => {
     for (let dr = -2; dr <= 2; dr++) {
       for (let dc = -2; dc <= 2; dc++) {
-        if (r + dr > 0 && r + dr < ROWS - 1 && c + dc > 0 && c + dc < COLS - 1) {
-          currentGrid[r + dr][c + dc].type = 'unvisited';
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+          currentGrid[nr][nc].type = 'unvisited';
         }
       }
     }
@@ -61,6 +64,7 @@ export function generateCellularMaze(grid: GridNode[][], startNode: {row: number
 
   currentGrid[startNode.row][startNode.col].type = 'start';
   currentGrid[endNode.row][endNode.col].type = 'end';
+  bridgeMazeConnectivity(currentGrid, startNode, endNode);
 
   // 15% Terrain injection
   for (let r = 0; r < ROWS; r++) {

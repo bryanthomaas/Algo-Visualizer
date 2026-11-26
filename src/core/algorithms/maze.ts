@@ -1,4 +1,5 @@
 import type { GridNode, NodeType } from '../types';
+import { bridgeMazeConnectivity } from './maze/connectivity';
 
 export function generateMaze(grid: GridNode[][], startNode: {row: number, col: number}, endNode: {row: number, col: number}): GridNode[][] {
   const ROWS = grid.length;
@@ -36,17 +37,22 @@ export function generateMaze(grid: GridNode[][], startNode: {row: number, col: n
   newGrid[startNode.row][startNode.col].type = 'start';
   newGrid[endNode.row][endNode.col].type = 'end';
   
-  // Ensure paths connect to start/end if they are blocked by parity
+  // Ensure paths connect to start/end if they are blocked by parity or on grid border
   const unwallNeighbors = (r: number, c: number) => {
     const neighbors = [[0,1], [1,0], [0,-1], [-1,0]];
     for (const [dr, dc] of neighbors) {
-      if (r+dr > 0 && r+dr < ROWS-1 && c+dc > 0 && c+dc < COLS-1) {
-        newGrid[r+dr][c+dc].type = 'unvisited';
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+        if (newGrid[nr][nc].type !== 'start' && newGrid[nr][nc].type !== 'end') {
+          newGrid[nr][nc].type = 'unvisited';
+        }
       }
     }
   };
   unwallNeighbors(startNode.row, startNode.col);
   unwallNeighbors(endNode.row, endNode.col);
+  bridgeMazeConnectivity(newGrid, startNode, endNode);
 
   // 15% Terrain injection
   for (let r = 0; r < ROWS; r++) {

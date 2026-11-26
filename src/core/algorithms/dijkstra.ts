@@ -1,65 +1,68 @@
 import type { AlgorithmProps, GridNode, Snapshot } from '../types';
 import { getWeight } from '../types';
+import { SnapshotCollector } from '../snapshotHelper';
 
 export function dijkstra({ grid, startNode, endNode }: AlgorithmProps): Snapshot[] {
-  const snapshots: Snapshot[] = [];
+  const collector = new SnapshotCollector();
   const visitedNodesInOrder: GridNode[] = [];
   
   // Clone grid to avoid mutating the original until we want to
-  let currentGrid = grid.map(row => row.map(node => ({ ...node })));
-  const unvisitedNodes: GridNode[] = [];
-  
-  for (const row of currentGrid) {
-    for (const node of row) {
-      if (node.row === startNode.row && node.col === startNode.col) {
-        node.distance = 0;
-      } else {
-        node.distance = Infinity;
-      }
-      unvisitedNodes.push(node);
-    }
-  }
+  const currentGrid = grid.map(row => row.map(node => ({ ...node })));
+  const start = currentGrid[startNode.row][startNode.col];
+  start.distance = 0;
 
-  const takeSnapshot = (line: number, activeNodes: GridNode[], queue: GridNode[], desc: string) => {
-    snapshots.push({
-      grid: currentGrid.map(row => row.map(node => ({ ...node }))),
-      activeNodes: activeNodes.map(n => ({ row: n.row, col: n.col })),
-      currentLine: line,
-      queue: queue.map(n => ({ row: n.row, col: n.col })),
-      description: desc
-    });
+  // Maintain active frontier instead of sorting all 400 grid cells every step
+  const openList: GridNode[] = [start];
+
+  const takeSnapshot = (line: number, activeNodes: GridNode[], desc: string) => {
+    collector.take(
+      line,
+      activeNodes.map(n => ({ row: n.row, col: n.col })),
+      currentGrid,
+      desc
+    );
   };
 
-  takeSnapshot(1, [], unvisitedNodes, "Initialize distances");
+  takeSnapshot(1, [], "Initialize distances");
 
-  while (!!unvisitedNodes.length) {
-    unvisitedNodes.sort((a, b) => b.distance - a.distance);
-    const closestNode = unvisitedNodes.pop()!;
-    
-    // If we encounter a wall, we skip it.
-    if (closestNode.type === 'wall') continue;
-    
-    // If the closest node is at a distance of infinity, we must be trapped.
+  let reachedTarget = false;
+  while (openList.length > 0) {
+    let minIdx = 0;
+    for (let i = 1; i < openList.length; i++) {
+      if (openList[i].distance < openList[minIdx].distance) {
+        minIdx = i;
+      }
+    }
+    const closestNode = openList[minIdx];
+    openList[minIdx] = openList[openList.length - 1];
+    openList.pop();
+
+    if (closestNode.isVisited || closestNode.type === 'wall') continue;
+
     if (closestNode.distance === Infinity) {
-        takeSnapshot(8, [], unvisitedNodes, "Trapped! Target unreachable.");
-        break;
+      break;
     }
     
     closestNode.isEvaluating = true;
-    takeSnapshot(3, [closestNode], unvisitedNodes, `Evaluating node at [${closestNode.row}, ${closestNode.col}]`);
+    takeSnapshot(3, [closestNode], `Evaluating node at [${closestNode.row}, ${closestNode.col}]`);
     closestNode.isEvaluating = false;
 
-      closestNode.isVisited = true;
+    closestNode.isVisited = true;
     
     visitedNodesInOrder.push(closestNode);
     
     if (closestNode.row === endNode.row && closestNode.col === endNode.col) {
-      takeSnapshot(5, [closestNode], unvisitedNodes, "Target reached!");
+      reachedTarget = true;
+      takeSnapshot(5, [closestNode], "Target reached!");
       break;
     }
     
-    updateUnvisitedNeighbors(closestNode, currentGrid);
-    takeSnapshot(6, [closestNode], unvisitedNodes, "Updated neighbors of current node");
+    updateUnvisitedNeighbors(closestNode, currentGrid, openList);
+    takeSnapshot(6, [closestNode], "Updated neighbors of current node");
+  }
+
+  if (!reachedTarget) {
+    takeSnapshot(8, [], "Trapped! Target unreachable.");
   }
 
   // Backtrack to find the shortest path
@@ -68,21 +71,27 @@ export function dijkstra({ grid, startNode, endNode }: AlgorithmProps): Snapshot
   if (currentNode.previousNode !== null || (currentNode.row === startNode.row && currentNode.col === startNode.col)) {
       while (currentNode !== null) {
         path.unshift(currentNode);
-            currentNode.isPath = true;
+        currentNode.isPath = true;
         currentNode = currentNode.previousNode;
-        takeSnapshot(9, [], [], "Backtracking path...");
+        takeSnapshot(9, [], "Backtracking path...");
       }
   }
 
-  return snapshots;
+  return collector.getSnapshots();
 }
 
-function updateUnvisitedNeighbors(node: GridNode, grid: GridNode[][]) {
+function updateUnvisitedNeighbors(node: GridNode, grid: GridNode[][], openList: GridNode[]) {
   const unvisitedNeighbors = getUnvisitedNeighbors(node, grid);
   for (const neighbor of unvisitedNeighbors) {
-    if (node.distance + getWeight(neighbor.type) < neighbor.distance) {
-        neighbor.distance = node.distance + getWeight(neighbor.type);
-        neighbor.previousNode = node;
+    if (neighbor.type === 'wall') continue;
+    const nextDist = node.distance + getWeight(neighbor.type);
+    if (nextDist < neighbor.distance) {
+      const wasUnqueued = neighbor.distance === Infinity;
+      neighbor.distance = nextDist;
+      neighbor.previousNode = node;
+      if (wasUnqueued) {
+        openList.push(neighbor);
+      }
     }
   }
 }
