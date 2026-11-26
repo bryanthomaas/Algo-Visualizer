@@ -1,80 +1,89 @@
-<div align="center">
-  <h1>AlgoVisualizer</h1>
-  <p>An interactive, high-performance, 3D isometric pathfinding and maze generation visualizer built with React.</p>
+# AlgoVision 2.0
 
-  <!-- Placeholder for the main screenshot -->
-  <img src="./public/screenshot.png" alt="AlgoVisualizer Interface Screenshot" width="800" />
-</div>
+A browser-based visualizer for pathfinding, sorting, graph, and binary search tree algorithms. Built with React 19, TypeScript, Tailwind CSS v4, and Vite 8.
 
-<br/>
+![AlgoVision 2.0 Pathfinder](./docs/screenshots/pathfinder.png)
 
-## 🌟 Overview
+## What It Does
 
-AlgoVisualizer is a web-based educational tool designed to help developers and students understand how complex pathfinding algorithms and maze generators operate in real-time. By projecting a standard 2D grid into a hardware-accelerated isometric 3D space, the application visually demonstrates algorithm spread, node evaluation, and dynamic cost avoidance.
+Instead of animating algorithms live inside `setTimeout` loops, every algorithm runs synchronously once and emits an array of immutable snapshots. The playback engine scrubs or steps through those snapshots at 60fps, which makes backward stepping, instant timeline scrubbing, and synchronized pseudocode highlighting trivial and deterministic.
 
-Users can draw obstacles, place varying terrain weights (Swamps and Mountains), instantly generate complex mazes, and race different algorithms head-to-head on a live tracking leaderboard.
+### Pathfinder (20×20 Weighted Isometric Grid)
+- **8 algorithms**: Dijkstra, A*, BFS, DFS, Greedy Best-First (GBFS), Bidirectional Dijkstra, Jump Point Search (JPS), and Swarm.
+- **Weighted terrain**: Paint walls, swamps (`5×` cost), and mountains (`10×` cost) with Bresenham line interpolation so fast mouse drags never leave gaps. Start and target nodes can be dragged to any cell.
+- **4 maze generators**: Recursive Backtracker, Cellular Automata, Randomized Kruskal, and Recursive Division. Every generated maze runs a connectivity check to guarantee a reachable path from start to target.
+- **Benchmarking**: Running one algorithm benchmarks the other 7 in chunked async slices and ranks them by path cost first, then step count, flagging suboptimal heuristics against Dijkstra's optimal cost.
 
-## 🚀 Key Features
+### Sorting Lab
+![Sorting Lab](./docs/screenshots/sorting-lab.png)
 
-### 🧩 Pathfinding Algorithms
-Watch as different algorithms evaluate nodes and compete to find the optimal path.
-- **Dijkstra's Algorithm**: The father of pathfinding. Guarantees the shortest path.
-- **A* Search (A-Star)**: Uses a heuristic to heavily optimize Dijkstra's, making it one of the most efficient pathfinders.
-- **Breadth-First Search (BFS)**: Unweighted algorithm that radiates outward. Guarantees the shortest path on unweighted grids.
-- **Depth-First Search (DFS)**: Unweighted algorithm that plunges as deep as possible before backtracking. Rarely optimal!
-- **Greedy Best-First Search**: Highly heuristic-driven. Extremely fast but often suboptimal.
-- **Bidirectional Dijkstra**: Spawns two simultaneous searches from the Start and End nodes until they meet in the middle.
-- **Jump Point Search (JPS)**: A highly optimized version of A* for uniform cost grids that skips symmetric paths by jumping in straight lines.
-- **Swarm Algorithm**: A custom hybrid algorithm combining A* heuristics with randomized local scatter.
+- **5 algorithms**: QuickSort, MergeSort, HeapSort, RadixSort, and BubbleSort.
+- **Configurable input**: Adjust array size (`8–64`) and distribution (`Random`, `Nearly Sorted`, `Reversed`, `Few Unique`).
+- **Live comparison**: Ranks all 5 algorithms on the same input array by swap count and total recorded operations.
 
-### 🏗️ Maze & Map Generation
-Instantly create complex environments to test the algorithms.
-- **Recursive Backtracker**: Generates a perfect maze with long, winding corridors and zero loops.
-- **Kruskal's Algorithm**: Generates a heavily branched maze with many short dead ends.
-- **Recursive Division**: Simulates building walls to divide open spaces into a fractal-like grid.
-- **Cellular Automata**: Simulates natural cave systems using Conway's Game of Life mechanics.
+### Trees & Graphs
+![Trees and Graphs](./docs/screenshots/trees-and-graphs.png)
 
-### 🏔️ Dynamic Weighted Terrain
-Unlike basic visualizers that only support impassable walls, AlgoVisualizer supports weighted terrain:
-- **Swamps (Weight 5)**: Algorithms will actively try to path around swamps unless cutting through is strictly shorter.
-- **Mountains (Weight 10)**: Heavy cost barriers. Only the most desperate algorithms will attempt to cross these.
-- **Walls (Weight ∞)**: Impassable barriers.
+- **Graph algorithms**: Kruskal's MST, Prim's MST, and Dijkstra on weighted undirected graphs. Drag vertices on the SVG canvas, switch presets, or add custom nodes and weighted edges.
+- **Tree algorithms**: Level-order BFS, DFS (`Pre`, `In`, `Post`), and BST Search/Insert with automatic tree layout.
+- **Structure telemetry**: Displays the live Disjoint Set forest, Min-Heap priority queue, FIFO queue, or recursion stack at each step.
 
-### 🏆 Live Leaderboard & Timeline
-- **Leaderboard Tracker**: Tracks the total operations (Ops) and final path Weight of each algorithm so you can objectively compare their efficiency.
-- **Optimal Guarantee Badge**: The app runs a background Dijkstra check to verify if the path your chosen algorithm found is truly the mathematical optimal.
-- **Timeline Scrubbing**: Pause the algorithm midway and scrub forwards or backwards in time to inspect individual node evaluations step-by-step.
+## Engineering Notes
 
-## 💻 Tech Stack
+- **Structural sharing (`src/core/snapshotHelper.ts`)**: Pathfinder snapshots only clone modified rows of the 20×20 grid rather than deep-copying all 400 cells on every step, allowing `React.memo` row components to skip unchanged rows during playback and scrubbing.
+- **Playback loop**: Uses `requestAnimationFrame` with clamped frame deltas (`<= 100ms`) and a speed slider mapped linearly from `200ms` (slow) down to `5ms` (fast) per step.
+- **Audio**: Optional Web Audio API oscillator maps traversal progress and bar values to pitch frequencies, with a success chord on completion.
 
-- **Framework:** React 19 + TypeScript
-- **Build Tool:** Vite
-- **Styling:** Tailwind CSS v4
-- **Animation:** Framer Motion (for fluid HUD transitions and dropdowns)
-- **Icons:** Lucide React
+## Running Locally
 
-## 🛠️ Installation & Setup
+Requires Node.js 20+.
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/your-username/algo-visualizer.git
-   cd algo-visualizer
-   ```
+```bash
+git clone https://github.com/bryanthomaas/Algo-Visualizer.git
+cd Algo-Visualizer
+npm install
+npm run dev
+```
 
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+App runs at `http://localhost:5173`.
 
-3. **Start the development server:**
-   ```bash
-   npm run dev
-   ```
+## Scripts
 
-4. **Build for production:**
-   ```bash
-   npm run build
-   ```
+```bash
+npm run dev       # Start Vite dev server
+npm run build     # Type-check (tsc -b) and build production bundle
+npm run preview   # Serve production build locally
+npm run lint      # Run oxlint across src/ and tests/
+npm test          # Run algorithm, contrast, and UI control test suites
+```
 
-## 🤝 Contributing
-Contributions, issues, and feature requests are always welcome! Feel free to check the issues page if you want to contribute.
+## Project Layout
+
+```text
+src/
+├── App.tsx                     # Root layout, domain tabs, Pathfinder state
+├── components/
+│   ├── Canvas.tsx              # Memoized 2.5D isometric grid
+│   ├── CodePanel.tsx           # Pseudocode trace synced to active snapshot line
+│   ├── CustomDropdown.tsx      # Keyboard-accessible dropdown portal
+│   ├── InfoModal.tsx           # Domain guide modal with focus trap
+│   ├── Navbar.tsx              # Top navigation bar and sound switch
+│   ├── ScoreBoard.tsx          # Pathfinder benchmark leaderboard
+│   ├── TimelineControl.tsx     # Play/pause, step buttons, scrubber, speed slider
+│   ├── sorting/                # Sorting bar canvas and leaderboard
+│   └── graphs/                 # Interactive SVG graph/tree canvases and customizer
+├── core/
+│   ├── algorithms/             # Pathfinding algorithms and maze generators
+│   ├── sorting/                # Sorting engines
+│   ├── graphs/                 # MST, shortest path, and BST engines
+│   └── snapshotHelper.ts       # Row-level structural sharing collector
+└── utils/                      # Web Audio helper, Bresenham line, dropdown helpers
+tests/
+├── algorithms.test.ts          # MST weight, shortest path, traversal, maze reachability
+├── contrast.test.ts            # Dark-mode WCAG 2.2 AA contrast and layout checks
+└── controls.test.ts            # Dropdown and interaction helper tests
+```
+
+## License
+
+MIT
